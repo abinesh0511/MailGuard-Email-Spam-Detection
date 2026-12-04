@@ -1,77 +1,166 @@
 
-const scanForm = document.getElementById("scanForm");
-const emailInput = document.getElementById("emailInput");
-const scanButton = document.getElementById("scanButton");
-const buttonText = document.getElementById("buttonText");
+// ==========================================
+// MAILGUARD - MAIN JAVASCRIPT
+// ==========================================
 
-const loading = document.getElementById("loading");
-const result = document.getElementById("result");
-
-const charCount = document.getElementById("charCount");
-
-// Character counter
-emailInput.addEventListener("input", () => {
-    charCount.textContent =
-        `${emailInput.value.length} / 50000`;
-});
+const $ = (id) => document.getElementById(id);
 
 
-// Email scanning
-scanForm.addEventListener("submit", async (event) => {
+// ==========================================
+// CHARACTER COUNTER
+// ==========================================
 
-    event.preventDefault();
+function initializeCharacterCounter() {
 
-    const email = emailInput.value.trim();
+    const emailInput = $("emailInput");
+    const charCount = $("charCount");
 
-    if (!email) {
-        alert("Please enter an email message.");
+    if (!emailInput || !charCount) return;
+
+    const updateCounter = () => {
+        charCount.textContent =
+            `${emailInput.value.length} / 50000`;
+    };
+
+    emailInput.addEventListener("input", updateCounter);
+
+    updateCounter();
+}
+
+
+// ==========================================
+// EMAIL SCANNING
+// ==========================================
+
+function initializeScanner() {
+
+    const scanForm = $("scanForm");
+    const scanButton = $("scanButton");
+    const buttonText = $("buttonText");
+    const emailInput = $("emailInput");
+
+    const loading = $("loading");
+    const scanLoading = $("scanLoading");
+    const result = $("result");
+
+    if (!scanForm || !emailInput || !scanButton) {
+        console.error("MAILGUARD scanner elements not found.");
         return;
     }
 
-    scanButton.disabled = true;
-    buttonText.textContent = "Analyzing...";
+    scanForm.addEventListener("submit", async (event) => {
 
-    result.classList.add("hidden");
-    loading.classList.remove("hidden");
+        event.preventDefault();
 
-    try {
+        const email = emailInput.value.trim();
 
-        const formData = new FormData();
-        formData.append("email", email);
-
-        const response = await fetch("/predict", {
-            method: "POST",
-            body: formData
-        });
-
-        const data = await response.json();
-
-        if (!response.ok || !data.success) {
-            throw new Error(data.message || "Scanning failed.");
+        if (!email) {
+            alert("Please enter an email message.");
+            return;
         }
 
-        displayResult(data);
+        if (email.length > 50000) {
+            alert("Email is too long. Maximum 50,000 characters.");
+            return;
+        }
 
-        await loadDashboard();
-        await loadHistory();
+        // Start loading
+        scanButton.disabled = true;
 
-    } catch (error) {
+        if (buttonText) {
+            buttonText.textContent = "Analyzing...";
+        }
 
-        alert(error.message);
+        if (loading) {
+            loading.classList.remove("hidden");
+        }
 
-    } finally {
+        if (scanLoading) {
+            scanLoading.classList.remove("hidden");
+        }
 
-        loading.classList.add("hidden");
-        scanButton.disabled = false;
-        buttonText.textContent = "✦ Analyze Email";
+        if (result) {
+            result.classList.add("hidden");
+        }
 
-    }
+        try {
 
-});
+            const formData = new FormData();
+
+            formData.append("email", email);
+
+            const response = await fetch("/predict", {
+                method: "POST",
+                body: formData
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                throw new Error(
+                    data.message || "Email scanning failed."
+                );
+            }
+
+            // Display prediction
+            displayResult(data);
+            if (result) {
+    setTimeout(() => {
+        result.scrollIntoView({
+            behavior: "smooth",
+            block: "start"
+        });
+    }, 150);
+}
+
+            // Refresh dashboard and history
+            await Promise.all([
+                loadDashboard(),
+                loadHistory()
+            ]);
+
+        } catch (error) {
+
+            console.error("Scanning error:", error);
+
+            alert(error.message || "Something went wrong.");
+
+        } finally {
+
+            // Stop loading
+            if (loading) {
+                loading.classList.add("hidden");
+            }
+
+            if (scanLoading) {
+                scanLoading.classList.add("hidden");
+            }
+
+            scanButton.disabled = false;
+
+            if (buttonText) {
+                buttonText.textContent = "✦ Analyze Email";
+            }
+
+        }
+
+    });
+
+}
 
 
-// Display prediction result
+// ==========================================
+// DISPLAY PREDICTION RESULT
+// ==========================================
+
 function displayResult(data) {
+
+    const result = $("result");
+
+    if (!result) {
+        console.error("Result container not found.");
+        return;
+    }
 
     result.classList.remove(
         "hidden",
@@ -85,37 +174,154 @@ function displayResult(data) {
         isSpam ? "spam" : "legitimate"
     );
 
-    document.getElementById("resultIcon").textContent =
-        isSpam ? "⚠" : "✓";
 
-    document.getElementById("prediction").textContent =
-        data.prediction;
+    // PREDICTION DETAILS
 
-    document.getElementById("resultMessage").textContent =
-        data.message;
+    const resultIcon = $("resultIcon");
+    const prediction = $("prediction");
+    const resultMessage = $("resultMessage");
 
-    document.getElementById("confidence").textContent =
-        `${data.confidence}%`;
+    if (resultIcon) {
+        resultIcon.textContent = isSpam ? "⚠" : "✓";
+    }
+
+    if (prediction) {
+        prediction.textContent = data.prediction;
+    }
+
+    if (resultMessage) {
+        resultMessage.textContent = data.message;
+    }
+
+
+    // CONFIDENCE PERCENTAGE
+
+    const confidenceScore = Math.min(
+        100,
+        Math.max(0, Number(data.confidence) || 0)
+    );
+
+    const confidence = $("confidence");
+    const confidenceValue = $("confidenceValue");
+
+    if (confidence) {
+        confidence.textContent =
+            `${confidenceScore.toFixed(2)}%`;
+    }
+
+    if (confidenceValue) {
+        confidenceValue.textContent =
+            `${confidenceScore.toFixed(2)}%`;
+    }
+
+
+    // CONFIDENCE CIRCLE
+
+    const confidenceRing = $("confidenceRing");
+
+    if (confidenceRing) {
+
+        confidenceRing.style.setProperty(
+            "--score",
+            `${confidenceScore}%`
+        );
+
+    }
+
+
+    // SPAM PROBABILITY
+
+    const spamScore = Math.min(
+        100,
+        Math.max(0, Number(data.spam_probability) || 0)
+    );
+
+    const spamProbability = $("spamProbability");
+    const spamBar = $("spamBar");
+
+    if (spamProbability) {
+        spamProbability.textContent =
+            `${spamScore.toFixed(2)}%`;
+    }
+
+    if (spamBar) {
+        spamBar.style.width = `${spamScore}%`;
+        spamBar.setAttribute("aria-valuenow", spamScore);
+    }
+
+
+    // LEGITIMATE PROBABILITY
+
+    const legitimateScore = Math.min(
+        100,
+        Math.max(0, Number(data.legitimate_probability) || 0)
+    );
+
+    const legitimateProbability = $("legitimateProbability");
+    const legitimateBar = $("legitimateBar");
+
+    if (legitimateProbability) {
+        legitimateProbability.textContent =
+            `${legitimateScore.toFixed(2)}%`;
+    }
+
+    if (legitimateBar) {
+        legitimateBar.style.width = `${legitimateScore}%`;
+        legitimateBar.setAttribute(
+            "aria-valuenow",
+            legitimateScore
+        );
+    }
 
 }
 
 
-// Load dashboard statistics
+// ==========================================
+// LOAD DASHBOARD STATISTICS
+// ==========================================
+
 async function loadDashboard() {
 
     try {
 
         const response = await fetch("/stats");
+
+        if (!response.ok) {
+            throw new Error("Unable to load dashboard.");
+        }
+
         const data = await response.json();
 
-        document.getElementById("totalScanned").textContent =
-            data.total_scanned;
+        const totalScanned = $("totalScanned");
+        const spamDetected = $("spamDetected");
+        const legitimateEmails = $("legitimateEmails");
 
-        document.getElementById("spamDetected").textContent =
-            data.spam_detected;
+        if (totalScanned) {
+            totalScanned.textContent = data.total_scanned;
+        }
 
-        document.getElementById("legitimateEmails").textContent =
-            data.legitimate_emails;
+        if (spamDetected) {
+            spamDetected.textContent = data.spam_detected;
+        }
+
+        if (legitimateEmails) {
+            legitimateEmails.textContent =
+                data.legitimate_emails;
+        }
+
+        // Update chart labels if available
+        if ($("chartTotal")) {
+            $("chartTotal").textContent = data.total_scanned;
+        }
+
+        if ($("chartSpam")) {
+            $("chartSpam").textContent = data.spam_detected;
+        }
+
+        if ($("chartLegitimate")) {
+            $("chartLegitimate").textContent =
+                data.legitimate_emails;
+        }
 
     } catch (error) {
 
@@ -126,18 +332,33 @@ async function loadDashboard() {
 }
 
 
-// Load scan history
+// ==========================================
+// LOAD SCAN HISTORY
+// ==========================================
+
 async function loadHistory() {
 
     try {
 
         const response = await fetch("/history");
+
+        if (!response.ok) {
+            throw new Error("Unable to load scan history.");
+        }
+
         const records = await response.json();
 
-        const historyBody =
-            document.getElementById("historyBody");
+        const historyBody = $("historyBody");
 
-        if (records.length === 0) {
+        if (!historyBody) return;
+
+        const historyCount = $("historyCount");
+
+        if (historyCount) {
+            historyCount.textContent = records.length;
+        }
+
+        if (!records.length) {
 
             historyBody.innerHTML = `
                 <tr>
@@ -154,15 +375,14 @@ async function loadHistory() {
 
             const predictionClass =
                 record.prediction === "Spam"
-                ? "badge-spam"
-                : "badge-legitimate";
-
-            const safeEmail = escapeHTML(record.email_text);
+                    ? "badge-spam"
+                    : "badge-legitimate";
 
             return `
                 <tr>
-                    <td class="email-cell" title="${safeEmail}">
-                        ${safeEmail}
+                    <td class="email-cell"
+                        title="${escapeHTML(record.email_text)}">
+                        ${escapeHTML(record.email_text)}
                     </td>
 
                     <td>
@@ -171,9 +391,13 @@ async function loadHistory() {
                         </span>
                     </td>
 
-                    <td>${Number(record.confidence).toFixed(2)}%</td>
+                    <td>
+                        ${Number(record.confidence).toFixed(2)}%
+                    </td>
 
-                    <td>${escapeHTML(record.scanned_at)}</td>
+                    <td>
+                        ${escapeHTML(record.scanned_at)}
+                    </td>
                 </tr>
             `;
 
@@ -188,24 +412,53 @@ async function loadHistory() {
 }
 
 
-// Escape text before displaying it in HTML
+// ==========================================
+// HTML ESCAPE FUNCTION
+// ==========================================
+
 function escapeHTML(value) {
 
     return String(value).replace(/[&<>"']/g, character => ({
+
         "&": "&amp;",
         "<": "&lt;",
         ">": "&gt;",
         '"': "&quot;",
         "'": "&#39;"
+
     })[character]);
 
 }
 
 
-// Load data when page opens
-document.addEventListener("DOMContentLoaded", () => {
+// ==========================================
+// INITIALIZE APPLICATION
+// ==========================================
+
+function initializeMailGuard() {
+
+    initializeCharacterCounter();
+
+    initializeScanner();
 
     loadDashboard();
+
     loadHistory();
 
-});
+    console.log("MAILGUARD initialized successfully.");
+
+}
+
+
+if (document.readyState === "loading") {
+
+    document.addEventListener(
+        "DOMContentLoaded",
+        initializeMailGuard
+    );
+
+} else {
+
+    initializeMailGuard();
+
+}
